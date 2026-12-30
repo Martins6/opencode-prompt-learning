@@ -45,7 +45,8 @@ opencode-jobs weekly job ──▶ prompt-learning add (CLI + SQLite) ──▶ 
 - **CLI** — `prompt-learning`: `add`, `list`, `show`, `diff`, `approve`,
   `reject`, `reopen`, `status`. Every command supports `--json`.
 - **TUI plugin** — `opencode-prompt-learning-tui` (`tui/`): the `/prompt-learning`
-  page and the `✎ N prompt learning proposals` footer badge.
+  page and the `✎ N prompt learning proposals` footer badge (home footer and
+  the session prompt footer).
 - **Weekly learning job** — an opencode-jobs prompt
   ([prompts/weekly-prompt-learning.md](prompts/weekly-prompt-learning.md)) that
   proposes edits from session evidence; schedule it via the `opencode-jobs`
@@ -75,7 +76,8 @@ ln -s "$PWD/opencode-prompt-learning/tui" ~/.config/opencode/plugins/opencode-pr
 
 Reload OpenCode, then run `/prompt-learning` (or pick **Prompt learning: review
 proposals** in the command palette). When proposals are pending, the home footer
-shows a badge: `✎ 2 prompt learning proposals`.
+and the session prompt footer (next to the project path) show a badge:
+`✎ 2 prompt learning proposals`.
 
 The plugin shells out to `prompt-learning`; set `PROMPT_LEARNING_BIN` if the
 binary is not on the `PATH` of the process running the TUI.
@@ -153,9 +155,9 @@ cleanly, otherwise it fails without touching anything.
 | `esc` | Back (detail → list → home) |
 | `q` | Home |
 
-The home footer badge (`✎ N prompt learning proposals`) is shown only when
-pending proposals exist and refreshes on its own (and immediately after an
-apply/reject on the page).
+The footer badge (`✎ N prompt learning proposals`) is rendered in both the home
+footer and the session prompt footer, shown only when pending proposals exist,
+refreshes on its own, and updates immediately after an apply/reject on the page.
 
 ## Layout
 

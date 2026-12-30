@@ -37,16 +37,22 @@ export default Plugin.define({
       ],
     }))
 
-    // Footer badge: "✎ N prompt learning proposals" next to the home footer
-    // status indicators, hidden when nothing is pending.
-    const unregisterBadge = context.ui.slot({
+    // Footer badge: "✎ N prompt learning proposals", hidden when nothing is
+    // pending. Shown in the home footer status row and in the session prompt
+    // footer status row (next to the location label).
+    const unregisterHomeBadge = context.ui.slot({
       append: "home.footer.status",
+      render: () => <PromptLearningBadge />,
+    })
+    const unregisterPromptBadge = context.ui.slot({
+      append: "prompt.footer.status",
       render: () => <PromptLearningBadge />,
     })
 
     return () => {
       unregisterRoute()
-      unregisterBadge()
+      unregisterHomeBadge()
+      unregisterPromptBadge()
     }
   },
 })
