@@ -27,7 +27,8 @@ tui/                       OpenCode TUI plugin (opencode-prompt-learning-tui)
 - A proposal is a single-file unified diff whose paths are plain file names
   (`a/AGENTS.md`, `b/AGENTS.md`); it is always applied with `git apply` from the
   target file's directory. `add` checks it with `git apply --check`; `approve`
-  re-checks the stored base sha256 first.
+  re-validates it against the current file (base sha256 is recorded, and drift is
+  allowed only when the diff still applies cleanly).
 - Statuses: `pending` → `applied` | `rejected`; `rejected` → `pending` via
   reopen. Transitions are validated in `internal/store`.
 - The TUI plugin consumes the CLI's `--json` output only; never open the

@@ -265,16 +265,53 @@ func TestApproveDetectsChangedTarget(t *testing.T) {
 		"--target", target, "--diff-file", diffPath, "--json"); code != 0 {
 		t.Fatalf("add exit=%d stderr=%s stdout=%s", code, errOut, out)
 	}
-	if err := os.WriteFile(target, []byte("line one\nline two\nsomething else\n"), 0o600); err != nil {
+	// Change a line the diff relies on as context, so the patch cannot apply.
+	if err := os.WriteFile(target, []byte("line one\nLINE TWO CHANGED\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	code, out, _ := runCLI(t, "approve", "1", "--json")
-	if code == 0 || !strings.Contains(out, "changed since") {
+	if code == 0 || !strings.Contains(out, "no longer applies") {
 		t.Fatalf("approve should detect drift: exit=%d %s", code, out)
 	}
 	_, out, _ = runCLI(t, "list", "--json")
 	if !strings.Contains(out, "Add line three") {
 		t.Fatalf("proposal should stay pending: %s", out)
+	}
+}
+
+func TestApproveStillAppliesAfterHarmlessDrift(t *testing.T) {
+	dir := setupEnv(t)
+	target := filepath.Join(dir, "AGENTS.md")
+	if err := os.WriteFile(target, []byte("line one\nline two\nline three\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A diff that rewrites line one while keeping the rest as context.
+	rewrite := `diff --git a/AGENTS.md b/AGENTS.md
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,3 +1,3 @@
+-line one
++line 1
+ line two
+ line three
+`
+	diffPath := writeDiff(t, dir, "rewrite.diff", rewrite)
+	if code, out, errOut := runCLI(t, "add", "--title", "Reword line one", "--kind", "agents-md",
+		"--target", target, "--diff-file", diffPath, "--json"); code != 0 {
+		t.Fatalf("add exit=%d stderr=%s stdout=%s", code, errOut, out)
+	}
+	// Drift: append a line the diff does not care about. The base hash changes
+	// but the diff still applies cleanly, so approve must succeed.
+	if err := os.WriteFile(target, []byte("line one\nline two\nline three\nextra\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := runCLI(t, "approve", "1", "--json")
+	if code != 0 {
+		t.Fatalf("approve exit=%d stderr=%s stdout=%s", code, errOut, out)
+	}
+	data, _ := os.ReadFile(target)
+	if string(data) != "line 1\nline two\nline three\nextra\n" {
+		t.Fatalf("content = %q", data)
 	}
 }
 

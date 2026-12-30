@@ -110,9 +110,10 @@ prompt-learning add --title "Add a testing rule" --kind agents-md \
 ```
 
 `add` verifies the diff with `git apply --check` before storing it; the diff
-must touch exactly the target file and use the plain file name.
-`approve` refuses to apply if the target changed since the proposal was created
-(the stored base sha256 no longer matches).
+must touch exactly the target file and use the plain file name. `approve`
+re-validates the stored diff against the current file: when the target changed
+since the proposal was created, it applies only if the diff still applies
+cleanly, otherwise it fails without touching anything.
 
 ## TUI keys
 

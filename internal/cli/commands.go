@@ -344,20 +344,24 @@ changing anything if the target changed since the proposal was created.
 	if err != nil {
 		return err
 	}
-	if current != proposal.BaseSHA256 {
-		return fmt.Errorf("target changed since proposal #%d was created; reject it and create a new proposal", proposal.ID)
-	}
 	dir := filepath.Dir(proposal.Target)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	if err := patch.Apply(proposal.Diff, dir, true); err != nil {
+		if current != proposal.BaseSHA256 {
+			return fmt.Errorf("proposal #%d was created against an older %s and its diff no longer applies; reject it and create a new proposal", proposal.ID, filepath.Base(proposal.Target))
+		}
 		return fmt.Errorf("diff does not apply: %w", err)
 	}
 	if err := patch.Apply(proposal.Diff, dir, false); err != nil {
 		return err
 	}
-	updated, err := a.Store.MarkApplied(id, "applied by prompt-learning approve")
+	detail := "applied by prompt-learning approve"
+	if current != proposal.BaseSHA256 {
+		detail += " (target changed since creation; diff still applied cleanly)"
+	}
+	updated, err := a.Store.MarkApplied(id, detail)
 	if err != nil {
 		return err
 	}
