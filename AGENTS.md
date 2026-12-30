@@ -6,6 +6,14 @@ and renders them in an OpenCode TUI plugin. The weekly learning pass runs as an
 [opencode-jobs](https://github.com/Martins6/opencode-jobs) job whose prompt lives
 in `prompts/`.
 
+## Dependencies
+
+- The CLI and the TUI plugin do not depend on opencode-jobs.
+- The weekly learning job (`prompts/weekly-prompt-learning.md`) **requires
+  opencode-jobs to be installed** — it is scheduled with `opencode-jobs add`.
+  Keep the README "Requirements" section and the skill's scheduling section
+  stating this explicitly.
+
 ## Layout
 
 ```text

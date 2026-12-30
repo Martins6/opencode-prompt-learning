@@ -80,8 +80,18 @@ Guidelines:
 
 ## Scheduling the weekly learning run (opencode-jobs skill)
 
-The weekly learning pass is an `opencode-jobs` job (see the `opencode-jobs`
-skill). Fetch the prompt once, then schedule it:
+The weekly learning pass **depends on opencode-jobs being installed first** —
+it is an `opencode-jobs` job (see the `opencode-jobs` skill). The CLI and TUI
+plugin work without it; only this scheduled loop needs it. Check and install it
+before continuing:
+
+```bash
+opencode-jobs version    # if this fails, install it first:
+# brew tap Martins6/tap && brew install opencode-jobs
+# npx skills add Martins6/opencode-jobs --skill opencode-jobs -g -a opencode -y
+```
+
+Fetch the prompt once, then schedule it:
 
 ```bash
 mkdir -p ~/.config/opencode-prompt-learning

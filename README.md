@@ -10,6 +10,24 @@ recent sessions and writes proposals with your evidence; you review them
 whenever you like from `/prompt-learning` — or just glance at the footer badge
 that says how many proposals are waiting.
 
+## Requirements
+
+| Part | Depends on |
+| --- | --- |
+| `prompt-learning` CLI | Go 1.26+ to build (or the installed binary); `git` on `PATH` — diffs are validated and applied with `git apply` |
+| TUI plugin | OpenCode V2 (built against 2.7.0) and the `prompt-learning` CLI |
+| Weekly learning job | **[opencode-jobs](https://github.com/Martins6/opencode-jobs) — install it first**; it is the scheduler |
+
+The CLI and the TUI plugin work without opencode-jobs. The weekly learning job
+depends on it: install opencode-jobs (and its skill, which teaches agents how to
+create and test jobs) before scheduling:
+
+```bash
+brew tap Martins6/tap && brew install opencode-jobs
+npx skills add Martins6/opencode-jobs --skill opencode-jobs -g -a opencode -y
+opencode-jobs version    # must work before step 4
+```
+
 ## How it works
 
 ```text
@@ -68,7 +86,11 @@ binary is not on the `PATH` of the process running the TUI.
 npx skills add Martins6/opencode-prompt-learning --skill prompt-learning -g -a opencode -y
 ```
 
-### 4. The weekly learning job (needs opencode-jobs)
+### 4. The weekly learning job (requires opencode-jobs)
+
+This step depends on `opencode-jobs` being installed first (see
+[Requirements](#requirements)) — check with `opencode-jobs version`. The
+learning prompt is scheduled as an opencode-jobs job:
 
 ```bash
 mkdir -p ~/.config/opencode-prompt-learning
