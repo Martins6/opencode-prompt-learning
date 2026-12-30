@@ -1,0 +1,52 @@
+/** @jsxImportSource @opentui/solid */
+import { Plugin, usePlugin } from "@opencode/plugin/tui"
+import { PromptLearningBadge } from "./badge.tsx"
+import { PromptLearningPage } from "./page.tsx"
+
+type Context = ReturnType<typeof usePlugin>
+
+function onPage(context: Context): boolean {
+  const route = context.ui.router.current()
+  return route.type === "plugin" && route.name === "prompt-learning"
+}
+
+export default Plugin.define({
+  id: "prompt-learning.tui",
+  setup(context: Context) {
+    const unregisterRoute = context.ui.router.register({
+      name: "prompt-learning",
+      render: () => <PromptLearningPage />,
+    })
+
+    context.keymap.layer(() => ({
+      mode: "global",
+      priority: 20,
+      commands: [
+        {
+          id: "prompt-learning.tui.open",
+          title: "Prompt learning: review proposals",
+          description: "Review, apply, or reject AGENTS.md and skill change proposals",
+          group: "Prompt learning",
+          palette: true,
+          slash: { name: "prompt-learning" },
+          enabled: () => !onPage(context),
+          run: () => {
+            context.ui.router.navigate({ type: "plugin", name: "prompt-learning" })
+          },
+        },
+      ],
+    }))
+
+    // Footer badge: "✎ N prompt learning proposals" next to the home footer
+    // status indicators, hidden when nothing is pending.
+    const unregisterBadge = context.ui.slot({
+      append: "home.footer.status",
+      render: () => <PromptLearningBadge />,
+    })
+
+    return () => {
+      unregisterRoute()
+      unregisterBadge()
+    }
+  },
+})
