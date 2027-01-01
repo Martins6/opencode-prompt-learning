@@ -19,6 +19,7 @@ var ErrNotFound = errors.New("proposal not found")
 // Proposal lifecycle statuses.
 const (
 	StatusPending  = "pending"
+	StatusApproved = "approved"
 	StatusApplied  = "applied"
 	StatusRejected = "rejected"
 )
@@ -49,6 +50,7 @@ type Proposal struct {
 	Target       string     `json:"target"`
 	Diff         string     `json:"diff"`
 	BaseSHA256   string     `json:"baseSha256"`
+	ApprovedAt   *time.Time `json:"approvedAt,omitempty"`
 	AppliedAt    *time.Time `json:"appliedAt,omitempty"`
 	RejectedAt   *time.Time `json:"rejectedAt,omitempty"`
 	RejectReason string     `json:"rejectReason,omitempty"`
@@ -67,6 +69,7 @@ type Event struct {
 // Counts are proposal totals by status.
 type Counts struct {
 	Pending  int `json:"pending"`
+	Approved int `json:"approved"`
 	Applied  int `json:"applied"`
 	Rejected int `json:"rejected"`
 }
@@ -129,6 +132,7 @@ CREATE TABLE IF NOT EXISTS proposals (
 	target        TEXT NOT NULL,
 	diff          TEXT NOT NULL,
 	base_sha256   TEXT NOT NULL DEFAULT '',
+	approved_at   TEXT,
 	applied_at    TEXT,
 	rejected_at   TEXT,
 	reject_reason TEXT NOT NULL DEFAULT '',
@@ -169,8 +173,44 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := ensureApprovedAtColumn(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	_ = os.Chmod(path, 0o600)
 	return store, nil
+}
+
+// ensureApprovedAtColumn adds approved_at to databases created before the
+// approved status existed. CREATE TABLE IF NOT EXISTS leaves old tables alone.
+func ensureApprovedAtColumn(db *sql.DB) error {
+	rows, err := db.Query(`PRAGMA table_info(proposals)`)
+	if err != nil {
+		return err
+	}
+	found := false
+	for rows.Next() {
+		var cid, notNull, primaryKey int
+		var name, columnType string
+		var defaultValue sql.NullString
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == "approved_at" {
+			found = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if found {
+		return nil
+	}
+	_, err = db.Exec(`ALTER TABLE proposals ADD COLUMN approved_at TEXT`)
+	return err
 }
 
 // Path returns the database file path.
@@ -235,7 +275,7 @@ func (s *Store) addEvent(proposalID int64, at time.Time, kind, detail string) er
 	return err
 }
 
-const selectColumns = `id, created_at, updated_at, status, kind, action, title, rationale, location, target, diff, base_sha256, applied_at, rejected_at, reject_reason, source`
+const selectColumns = `id, created_at, updated_at, status, kind, action, title, rationale, location, target, diff, base_sha256, approved_at, applied_at, rejected_at, reject_reason, source`
 
 type scanner interface {
 	Scan(dest ...any) error
@@ -244,16 +284,17 @@ type scanner interface {
 func scanProposal(row scanner) (*Proposal, error) {
 	var p Proposal
 	var createdAt, updatedAt string
-	var appliedAt, rejectedAt sql.NullString
+	var approvedAt, appliedAt, rejectedAt sql.NullString
 	err := row.Scan(
 		&p.ID, &createdAt, &updatedAt, &p.Status, &p.Kind, &p.Action, &p.Title, &p.Rationale,
-		&p.Location, &p.Target, &p.Diff, &p.BaseSHA256, &appliedAt, &rejectedAt, &p.RejectReason, &p.Source,
+		&p.Location, &p.Target, &p.Diff, &p.BaseSHA256, &approvedAt, &appliedAt, &rejectedAt, &p.RejectReason, &p.Source,
 	)
 	if err != nil {
 		return nil, err
 	}
 	p.CreatedAt = parseTime(createdAt)
 	p.UpdatedAt = parseTime(updatedAt)
+	p.ApprovedAt = parseOptionalTime(approvedAt)
 	p.AppliedAt = parseOptionalTime(appliedAt)
 	p.RejectedAt = parseOptionalTime(rejectedAt)
 	return &p, nil
@@ -317,35 +358,51 @@ func (e *TransitionError) Error() string {
 	return fmt.Sprintf("proposal #%d is %s; cannot mark it %s", e.ID, e.From, e.To)
 }
 
-// MarkApplied marks a pending proposal as applied.
+// MarkApproved marks a pending proposal as approved without applying it.
+// The target file is left untouched: the human accepted the change, for
+// example to implement it in a session instead of with git apply.
+func (s *Store) MarkApproved(id int64, detail string) (*Proposal, error) {
+	return s.transition(id, []string{StatusPending}, StatusApproved, "approved", detail, func(now time.Time) (string, []any) {
+		return `status = ?, updated_at = ?, approved_at = ?`, []any{StatusApproved, formatTime(now), formatTime(now)}
+	})
+}
+
+// MarkApplied marks a pending or approved proposal as applied.
 func (s *Store) MarkApplied(id int64, detail string) (*Proposal, error) {
-	return s.transition(id, StatusPending, StatusApplied, "applied", detail, func(now time.Time) (string, []any) {
+	return s.transition(id, []string{StatusPending, StatusApproved}, StatusApplied, "applied", detail, func(now time.Time) (string, []any) {
 		return `status = ?, updated_at = ?, applied_at = ?`, []any{StatusApplied, formatTime(now), formatTime(now)}
 	})
 }
 
-// MarkRejected marks a pending proposal as rejected.
+// MarkRejected marks a pending or approved proposal as rejected.
 func (s *Store) MarkRejected(id int64, reason string) (*Proposal, error) {
-	return s.transition(id, StatusPending, StatusRejected, "rejected", reason, func(now time.Time) (string, []any) {
+	return s.transition(id, []string{StatusPending, StatusApproved}, StatusRejected, "rejected", reason, func(now time.Time) (string, []any) {
 		return `status = ?, updated_at = ?, rejected_at = ?, reject_reason = ?`,
 			[]any{StatusRejected, formatTime(now), formatTime(now), reason}
 	})
 }
 
-// Reopen moves a rejected proposal back to pending.
+// Reopen moves a rejected or approved proposal back to pending.
 func (s *Store) Reopen(id int64) (*Proposal, error) {
-	return s.transition(id, StatusRejected, StatusPending, "reopened", "", func(now time.Time) (string, []any) {
-		return `status = ?, updated_at = ?, rejected_at = NULL, reject_reason = ''`,
+	return s.transition(id, []string{StatusRejected, StatusApproved}, StatusPending, "reopened", "", func(now time.Time) (string, []any) {
+		return `status = ?, updated_at = ?, rejected_at = NULL, reject_reason = '', approved_at = NULL`,
 			[]any{StatusPending, formatTime(now)}
 	})
 }
 
-func (s *Store) transition(id int64, from, to, eventKind, eventDetail string, update func(time.Time) (string, []any)) (*Proposal, error) {
+func (s *Store) transition(id int64, from []string, to, eventKind, eventDetail string, update func(time.Time) (string, []any)) (*Proposal, error) {
 	current, err := s.Get(id)
 	if err != nil {
 		return nil, err
 	}
-	if current.Status != from {
+	allowed := false
+	for _, status := range from {
+		if current.Status == status {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
 		return nil, &TransitionError{ID: id, From: current.Status, To: to}
 	}
 	now := time.Now().UTC()
@@ -377,6 +434,8 @@ func (s *Store) Counts() (Counts, error) {
 		switch status {
 		case StatusPending:
 			counts.Pending = n
+		case StatusApproved:
+			counts.Approved = n
 		case StatusApplied:
 			counts.Applied = n
 		case StatusRejected:

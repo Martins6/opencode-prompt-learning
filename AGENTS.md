@@ -37,8 +37,10 @@ tui/                       OpenCode TUI plugin (opencode-prompt-learning-tui)
   target file's directory. `add` checks it with `git apply --check`; `approve`
   re-validates it against the current file (base sha256 is recorded, and drift is
   allowed only when the diff still applies cleanly).
-- Statuses: `pending` → `applied` | `rejected`; `rejected` → `pending` via
-  reopen. Transitions are validated in `internal/store`.
+- Statuses: `pending` → `applied` | `approved` | `rejected`; `approved` →
+  `applied` | `rejected` | `pending` (reopen); `rejected` → `pending` via
+  reopen. `approved` means the proposal was accepted without applying its diff
+  (the target is untouched). Transitions are validated in `internal/store`.
 - The TUI plugin consumes the CLI's `--json` output only; never open the
   database from `tui/`. Keep `@opencode/plugin` and `@opencode/theme` pinned to
   the OpenCode release the plugin targets.

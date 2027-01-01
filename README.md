@@ -2,8 +2,8 @@
 
 Reviewable proposals for your OpenCode agent instructions. A proposal is a
 unified diff against one `AGENTS.md` or skill file, stored in a SQLite database,
-reviewed in a git-style diff viewer inside the OpenCode TUI, then applied or
-rejected.
+reviewed in a git-style diff viewer inside the OpenCode TUI, then applied,
+approved without applying, or rejected.
 
 A weekly [opencode-jobs](https://github.com/Martins6/opencode-jobs) job reads
 recent sessions and writes proposals with your evidence; you review them
@@ -34,16 +34,22 @@ opencode-jobs version    # must work before step 4
 opencode-jobs weekly job ──▶ prompt-learning add (CLI + SQLite) ──▶ pending proposals
                                                                          │
                                    OpenCode TUI  /prompt-learning  ◀──────┘
-                                   │  diff view · a apply · x reject
+                                   │  diff view · a apply · shift+a approve
+                                   │  c copy · s send · x reject
                                    ▼
-                         git apply → target file written, status applied
+                  git apply → target file written, status applied
+                  approve only → target untouched, status approved
 ```
 
 - **Database** — `~/.config/opencode-prompt-learning/learning.db` (SQLite):
   proposals with kind (`agents-md` / `skill`), action (`create` / `modify`),
   target path, unified diff, base sha256, source, and an events audit trail.
-- **CLI** — `prompt-learning`: `add`, `list`, `show`, `diff`, `approve`,
-  `reject`, `reopen`, `status`. Every command supports `--json`.
+- **CLI** — `prompt-learning`: `add`, `list`, `show`, `diff`, `approve`
+  (`--no-apply`), `reject`, `reopen`, `status`. Every command supports `--json`.
+  Statuses: `pending` → `applied` (diff applied) or `approved` (approved without
+  applying — the target is untouched, for changes implemented in a session) or
+  `rejected`. `approved` can still be applied, rejected, or reopened to
+  `pending`; `rejected` can be reopened.
 - **TUI plugin** — `opencode-prompt-learning-tui` (`tui/`): the `/prompt-learning`
   page and the `✎ N prompt learning proposals` footer badge (home footer and
   the session prompt footer).
@@ -115,6 +121,7 @@ prompt-learning status
 prompt-learning list                      # pending, oldest first
 prompt-learning show 3                    # detail + diff + history
 prompt-learning approve 3                 # apply the diff to its target
+prompt-learning approve 3 --no-apply      # mark approved, target untouched
 prompt-learning reject 3 --reason "not useful"
 prompt-learning reopen 3
 ```
@@ -139,6 +146,12 @@ re-validates the stored diff against the current file: when the target changed
 since the proposal was created, it applies only if the diff still applies
 cleanly, otherwise it fails without touching anything.
 
+`approve --no-apply` records the decision without touching the target: the
+proposal becomes `approved`. Use it when the change is implemented another way
+(for example a session rewrote it by hand) and the stored diff should not be
+applied. An `approved` proposal can still be applied later, rejected, or
+reopened.
+
 ## TUI keys
 
 `/prompt-learning` opens the review page (`prompt-learning` route).
@@ -147,17 +160,27 @@ cleanly, otherwise it fails without touching anything.
 | --- | --- |
 | `↑` `↓` / `j` `k` | Move selection (scroll in the detail view) |
 | `⏎` | Open the proposal: rationale, metadata, colored diff |
-| `tab` | Switch Pending / Applied / Rejected |
-| `a` | Apply the selected pending proposal (confirm dialog) |
-| `x` | Reject the selected pending proposal |
-| `u` | Reopen a rejected proposal |
+| `tab` | Switch Pending / Approved / Applied / Rejected |
+| `a` | Apply the selected pending or approved proposal (confirm dialog) |
+| `shift+a` | Approve the selected pending proposal without applying it — target untouched |
+| `c` | Copy the whole proposal (metadata, rationale, diff) to the clipboard |
+| `s` | Send the proposal to a new session and tell the agent to wait for instructions |
+| `x` | Reject the selected pending or approved proposal |
+| `u` | Reopen a rejected or approved proposal (back to pending) |
 | `r` | Refresh |
 | `esc` | Back (detail → list → home) |
 | `q` | Home |
 
+`s` starts a new session in the proposal's workspace with the whole proposal
+as its first message and asks the agent to read it and wait — nothing is
+applied and the agent makes no changes until you say so. `c` copies the same
+text for pasting into a session yourself. `shift+a` is the record-only
+counterpart: the proposal becomes `approved` while its target file is left
+untouched, for changes you implement in the session (or elsewhere).
+
 The footer badge (`✎ N prompt learning proposals`) is rendered in both the home
 footer and the session prompt footer, shown only when pending proposals exist,
-refreshes on its own, and updates immediately after an apply/reject on the page.
+refreshes on its own, and updates immediately after a decision on the page.
 
 ## Layout
 

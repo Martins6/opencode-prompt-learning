@@ -7,9 +7,10 @@ description: Review, create, and apply prompt learning proposals — evidence-ba
 
 Prompt learning turns session evidence into reviewable proposals. A proposal is
 a titled unified diff against one file — an `AGENTS.md` or a `SKILL.md` — stored
-in a SQLite database with a `pending` → `applied` / `rejected` lifecycle. A
-human reviews proposals in the OpenCode TUI (`/prompt-learning`) and applies or
-rejects them. Agents never edit AGENTS.md or skills directly for learning.
+in a SQLite database with a `pending` → `applied` / `approved` / `rejected`
+lifecycle. A human reviews proposals in the OpenCode TUI (`/prompt-learning`)
+and applies, approves (without applying), or rejects them. Agents never edit
+AGENTS.md or skills directly for learning.
 
 ## The CLI
 
@@ -28,10 +29,10 @@ Database: `~/.config/opencode-prompt-learning/learning.db` (override with
 
 ```bash
 prompt-learning status [--json]
-prompt-learning list [--status pending|applied|rejected|all] [--kind agents-md|skill] [--json]
+prompt-learning list [--status pending|approved|applied|rejected|all] [--kind agents-md|skill] [--json]
 prompt-learning show <id> [--json]
 prompt-learning diff <id>
-prompt-learning approve <id> [--json]
+prompt-learning approve <id> [--no-apply] [--json]
 prompt-learning reject <id> [--reason TEXT] [--json]
 prompt-learning reopen <id> [--json]
 prompt-learning add --title T --kind agents-md|skill --target PATH --diff-file FILE|- \
@@ -43,7 +44,13 @@ prompt-learning add --title T --kind agents-md|skill --target PATH --diff-file F
   `b/AGENTS.md`).
 - `approve` applies the diff to the target and fails cleanly without changing
   anything if the target was modified since the proposal was created.
-- `reject` keeps the proposal in the database; `reopen` moves it back to pending.
+- `approve --no-apply` records the decision without touching the target: the
+  proposal becomes `approved`. Use it when the change is implemented another
+  way (for example the user asks to "approve but don't apply" and edits the file
+  in the session). An `approved` proposal can still be applied, rejected, or
+  reopened.
+- `reject` keeps the proposal in the database; `reopen` moves a rejected (or
+  approved) proposal back to pending.
 
 ## Writing a proposal
 
@@ -77,6 +84,17 @@ Guidelines:
 - Run `prompt-learning list --json` first and skip duplicates.
 - Never edit the target file yourself to "apply" a learning — the human applies
   proposals from `/prompt-learning` (or with `prompt-learning approve`).
+
+## Reviewing a proposal in a session
+
+The TUI's `s` key starts a new session with the whole proposal as the first
+message and asks you to read it and wait; `c` puts the same text on the
+clipboard. Do not edit any file until the user tells you what to do.
+
+When the user approves a proposal without wanting the stored diff applied —
+for example because the change is implemented in the session by editing the
+target — record the decision with `prompt-learning approve <id> --no-apply`
+(the proposal becomes `approved`, the target stays untouched).
 
 ## Scheduling the weekly learning run (opencode-jobs skill)
 

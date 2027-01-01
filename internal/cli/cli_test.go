@@ -254,6 +254,66 @@ func TestAddRejectsInvalidDiff(t *testing.T) {
 	}
 }
 
+func TestApproveNoApply(t *testing.T) {
+	dir := setupEnv(t)
+	target := filepath.Join(dir, "AGENTS.md")
+	if err := os.WriteFile(target, []byte("line one\nline two\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	diffPath := writeDiff(t, dir, "change.diff", modifyAGENTS)
+	if code, out, errOut := runCLI(t, "add", "--title", "Add line three", "--kind", "agents-md",
+		"--target", target, "--diff-file", diffPath, "--json"); code != 0 {
+		t.Fatalf("add exit=%d stderr=%s stdout=%s", code, errOut, out)
+	}
+
+	code, out, errOut := runCLI(t, "approve", "1", "--no-apply", "--json")
+	if code != 0 {
+		t.Fatalf("approve --no-apply exit=%d stderr=%s stdout=%s", code, errOut, out)
+	}
+	approved := decodeProposal(t, out)
+	if approved.Status != "approved" {
+		t.Fatalf("approved = %+v", approved)
+	}
+	data, _ := os.ReadFile(target)
+	if string(data) != "line one\nline two\n" {
+		t.Fatalf("--no-apply must not touch the target, content = %q", data)
+	}
+
+	if code, _, _ := runCLI(t, "approve", "1", "--no-apply", "--json"); code == 0 {
+		t.Fatal("approve --no-apply on an approved proposal must fail")
+	}
+	_, out, _ = runCLI(t, "list", "--status", "approved", "--json")
+	if !strings.Contains(out, "Add line three") {
+		t.Fatalf("approved list: %s", out)
+	}
+	_, out, _ = runCLI(t, "status", "--json")
+	var counts struct {
+		Pending  int `json:"pending"`
+		Approved int `json:"approved"`
+		Applied  int `json:"applied"`
+		Rejected int `json:"rejected"`
+	}
+	if err := json.Unmarshal([]byte(out), &counts); err != nil {
+		t.Fatal(err)
+	}
+	if counts.Pending != 0 || counts.Approved != 1 || counts.Applied != 0 || counts.Rejected != 0 {
+		t.Fatalf("counts = %+v", counts)
+	}
+
+	// An approved proposal can still be applied later.
+	code, out, errOut = runCLI(t, "approve", "1", "--json")
+	if code != 0 {
+		t.Fatalf("approve exit=%d stderr=%s stdout=%s", code, errOut, out)
+	}
+	if applied := decodeProposal(t, out); applied.Status != "applied" {
+		t.Fatalf("applied = %+v", applied)
+	}
+	data, _ = os.ReadFile(target)
+	if string(data) != "line one\nline two\nline three\n" {
+		t.Fatalf("target content = %q", data)
+	}
+}
+
 func TestApproveDetectsChangedTarget(t *testing.T) {
 	dir := setupEnv(t)
 	target := filepath.Join(dir, "AGENTS.md")

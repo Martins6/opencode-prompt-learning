@@ -1,7 +1,7 @@
 // JSON shapes emitted by `prompt-learning ... --json`.
 // These mirror internal/store/store.go (Proposal, Event) and the CLI wrappers.
 
-export type ProposalStatus = "pending" | "applied" | "rejected"
+export type ProposalStatus = "pending" | "approved" | "applied" | "rejected"
 
 export interface Proposal {
   id: number
@@ -16,6 +16,7 @@ export interface Proposal {
   target: string
   diff: string
   baseSha256?: string
+  approvedAt?: string
   appliedAt?: string
   rejectedAt?: string
   rejectReason?: string
@@ -37,6 +38,7 @@ export interface ProposalDetail {
 
 export interface Counts {
   pending: number
+  approved: number
   applied: number
   rejected: number
   db?: string

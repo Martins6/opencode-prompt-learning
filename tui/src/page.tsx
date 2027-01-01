@@ -5,7 +5,8 @@ import { homedir } from "node:os"
 import { TextAttributes } from "@opentui/core"
 import type { RGBA, ScrollBoxRenderable } from "@opentui/core"
 import { usePlugin } from "@opencode/plugin/tui"
-import { approveProposal, listProposals, rejectProposal, reopenProposal, showProposal, statusCounts } from "./cli.ts"
+import { approveProposal, approveWithoutApplying, listProposals, rejectProposal, reopenProposal, showProposal, statusCounts } from "./cli.ts"
+import { copyToClipboard } from "./clipboard.ts"
 import {
   STATUS_GLYPHS,
   abbreviateHome,
@@ -15,14 +16,17 @@ import {
   formatDateTime,
   kindIcon,
   kindLabel,
+  proposalDocument,
   proposalMeta,
+  proposalSessionPrompt,
+  proposalSessionTitle,
 } from "./format.ts"
 import type { Proposal, ProposalDetail } from "./types.ts"
 
-type Tab = "pending" | "applied" | "rejected"
+type Tab = "pending" | "approved" | "applied" | "rejected"
 type View = "list" | "detail"
 
-const TABS: Tab[] = ["pending", "applied", "rejected"]
+const TABS: Tab[] = ["pending", "approved", "applied", "rejected"]
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -36,7 +40,7 @@ export function PromptLearningPage() {
   const [tab, setTab] = createSignal<Tab>("pending")
   const [view, setView] = createSignal<View>("list")
   const [proposals, setProposals] = createSignal<Proposal[]>([])
-  const [counts, setCounts] = createSignal({ pending: 0, applied: 0, rejected: 0 })
+  const [counts, setCounts] = createSignal({ pending: 0, approved: 0, applied: 0, rejected: 0 })
   const [loading, setLoading] = createSignal(true)
   const [error, setError] = createSignal<string | undefined>()
   const [selected, setSelected] = createSignal(0)
@@ -59,7 +63,7 @@ export function PromptLearningPage() {
     try {
       const [status, list] = await Promise.all([statusCounts(), listProposals(tab())])
       if (seq !== loadSeq) return
-      setCounts({ pending: status.pending, applied: status.applied, rejected: status.rejected })
+      setCounts({ pending: status.pending, approved: status.approved, applied: status.applied, rejected: status.rejected })
       setProposals(list)
       setError(undefined)
       setUpdatedAt(new Date())
@@ -153,7 +157,7 @@ export function PromptLearningPage() {
   async function approve() {
     if (busy()) return
     const proposal = currentProposal()
-    if (!proposal || proposal.status !== "pending") return
+    if (!proposal || (proposal.status !== "pending" && proposal.status !== "approved")) return
     const confirmed = await context.ui.dialog.confirm({
       title: `Apply proposal #${proposal.id}?`,
       message: `Writes the diff to ${abbreviateHome(proposal.target, home)}.`,
@@ -178,10 +182,91 @@ export function PromptLearningPage() {
     }
   }
 
-  async function reject() {
+  async function approveOnly() {
     if (busy()) return
     const proposal = currentProposal()
     if (!proposal || proposal.status !== "pending") return
+    const confirmed = await context.ui.dialog.confirm({
+      title: `Approve proposal #${proposal.id} without applying?`,
+      message: `Marks it approved and leaves ${abbreviateHome(proposal.target, home)} untouched — for a change implemented elsewhere, such as in a session.`,
+      label: { confirm: "Approve", cancel: "Cancel" },
+    })
+    if (!confirmed) return
+    setBusy(true)
+    try {
+      await approveWithoutApplying(proposal.id)
+      context.ui.toast.show({
+        title: "Prompt learning",
+        message: `Approved #${proposal.id} (not applied)`,
+        variant: "success",
+      })
+      setView("list")
+      setDetail(undefined)
+      await refresh()
+    } catch (err) {
+      await context.ui.dialog.alert({ title: "prompt-learning", message: errorText(err) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function copy() {
+    if (busy()) return
+    const proposal = currentProposal()
+    if (!proposal) return
+    setBusy(true)
+    try {
+      const copied = await copyToClipboard(proposalDocument(proposal))
+      if (copied) {
+        context.ui.toast.show({
+          title: "Prompt learning",
+          message: `Copied proposal #${proposal.id} — paste it into a session`,
+          variant: "success",
+        })
+      } else {
+        await context.ui.dialog.alert({ title: "Copy failed — copy manually", message: proposalDocument(proposal) })
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function sendToSession() {
+    if (busy()) return
+    const proposal = currentProposal()
+    if (!proposal) return
+    const directory =
+      proposal.location?.trim() || context.location?.directory || context.data.location.default().directory
+    const confirmed = await context.ui.dialog.confirm({
+      title: `Send proposal #${proposal.id} to a new session?`,
+      message: `Starts a session in ${abbreviateHome(directory, home)} with the proposal as its first message. The agent is asked to read it and wait for your instructions — nothing is applied.`,
+      label: { confirm: "Send", cancel: "Cancel" },
+    })
+    if (!confirmed) return
+    setBusy(true)
+    try {
+      const selection = context.ui.model.current()
+      const created = await context.client.session.create({
+        title: proposalSessionTitle(proposal),
+        location: { directory },
+        ...(selection
+          ? { model: { providerID: selection.providerID, id: selection.modelID, variant: selection.variant } }
+          : {}),
+      })
+      await context.client.session.prompt({ sessionID: created.id, text: proposalSessionPrompt(proposal) })
+      await context.data.session.sync(created.id).catch(() => undefined)
+      context.ui.router.navigate({ type: "session", sessionID: created.id })
+    } catch (err) {
+      await context.ui.dialog.alert({ title: "prompt-learning", message: errorText(err) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function reject() {
+    if (busy()) return
+    const proposal = currentProposal()
+    if (!proposal || (proposal.status !== "pending" && proposal.status !== "approved")) return
     const confirmed = await context.ui.dialog.confirm({
       title: `Reject proposal #${proposal.id}?`,
       message: "It stays in the Rejected tab and can be reopened later.",
@@ -205,7 +290,7 @@ export function PromptLearningPage() {
   async function reopen() {
     if (busy()) return
     const proposal = currentProposal()
-    if (!proposal || proposal.status !== "rejected") return
+    if (!proposal || (proposal.status !== "rejected" && proposal.status !== "approved")) return
     setBusy(true)
     try {
       await reopenProposal(proposal.id)
@@ -234,7 +319,12 @@ export function PromptLearningPage() {
 
   const enabled = () => !busy()
   const inList = () => view() === "list" && !busy()
-  const canToggle = (wanted: Tab) => () => !busy() && tab() === wanted && Boolean(currentProposal())
+  const currentStatus = () => currentProposal()?.status
+  const canApply = () => !busy() && (currentStatus() === "pending" || currentStatus() === "approved")
+  const canApproveOnly = () => !busy() && currentStatus() === "pending"
+  const canReject = () => !busy() && (currentStatus() === "pending" || currentStatus() === "approved")
+  const canReopen = () => !busy() && (currentStatus() === "rejected" || currentStatus() === "approved")
+  const hasProposal = () => !busy() && Boolean(currentProposal())
 
   context.keymap.layer(() => ({
     commands: [
@@ -258,9 +348,12 @@ export function PromptLearningPage() {
       },
       { bind: "return", run: () => void openDetail(), enabled: inList },
       { bind: "tab", run: cycleTab, enabled: inList },
-      { bind: "a", run: () => void approve(), enabled: canToggle("pending") },
-      { bind: "x", run: () => void reject(), enabled: canToggle("pending") },
-      { bind: "u", run: () => void reopen(), enabled: canToggle("rejected") },
+      { bind: "a", run: () => void approve(), enabled: canApply },
+      { bind: "shift+a", run: () => void approveOnly(), enabled: canApproveOnly },
+      { bind: "c", run: () => void copy(), enabled: hasProposal },
+      { bind: "s", run: () => void sendToSession(), enabled: hasProposal },
+      { bind: "x", run: () => void reject(), enabled: canReject },
+      { bind: "u", run: () => void reopen(), enabled: canReopen },
       { bind: "r", run: () => void refreshNow(), enabled: enabled },
       {
         bind: "escape",
@@ -276,6 +369,7 @@ export function PromptLearningPage() {
 
   function glyphColor(status: string): RGBA {
     if (status === "applied") return theme().text.feedback.success.base
+    if (status === "approved") return theme().text.feedback.info.base
     if (status === "rejected") return theme().text.muted
     return theme().text.feedback.warning.base
   }
@@ -290,13 +384,14 @@ export function PromptLearningPage() {
   }
 
   function tabLabel(name: Tab): string {
-    const count = name === "pending" ? counts().pending : name === "applied" ? counts().applied : counts().rejected
+    const count = counts()[name]
     const label = name.charAt(0).toUpperCase() + name.slice(1)
     return `${name === tab() ? "▸ " : "  "}${label} (${count})`
   }
 
   function emptyState(): string {
     if (tab() === "pending") return "No pending proposals."
+    if (tab() === "approved") return "No approved proposals."
     if (tab() === "applied") return "No applied proposals yet."
     return "No rejected proposals."
   }
@@ -350,6 +445,9 @@ export function PromptLearningPage() {
                         {(location: Accessor<string>) => field("Location", abbreviateHome(location(), home))}
                       </Show>
                       <Show when={p().source}>{(source: Accessor<string>) => field("Source", source())}</Show>
+                      <Show when={p().approvedAt}>
+                        {(at: Accessor<string>) => field("Approved", formatDateTime(at()))}
+                      </Show>
                       <Show when={p().appliedAt}>
                         {(at: Accessor<string>) => field("Applied", formatDateTime(at()))}
                       </Show>
@@ -484,13 +582,13 @@ export function PromptLearningPage() {
 
         <text fg={theme().border.base}>{"─".repeat(Math.max(10, context.renderer.width - 4))}</text>
         <text fg={theme().text.muted} wrapMode="word">
-          ↑↓ move · ⏎ diff · tab status · a apply · x reject · u reopen · r refresh · esc back
+          ↑↓ move · ⏎ diff · tab status · a apply · shift+a approve · c copy · s send · x reject · u reopen · r refresh · esc back
         </text>
       </Show>
 
       <Show when={view() === "detail"}>
         <text fg={theme().text.muted} wrapMode="word">
-          ↑↓ scroll · a apply · x reject · u reopen · r refresh · esc back
+          ↑↓ scroll · a apply · shift+a approve · c copy · s send · x reject · u reopen · r refresh · esc back
         </text>
       </Show>
     </box>

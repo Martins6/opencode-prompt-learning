@@ -68,6 +68,7 @@ export async function statusCounts(): Promise<Counts> {
   const parsed = parseJson<Counts & { success?: boolean }>(await exec(["status", "--json"]), "status")
   return {
     pending: Number(parsed.pending) || 0,
+    approved: Number(parsed.approved) || 0,
     applied: Number(parsed.applied) || 0,
     rejected: Number(parsed.rejected) || 0,
     db: parsed.db,
@@ -96,9 +97,14 @@ function parseProposal(stdout: string, command: string): Proposal {
   return parsed.proposal
 }
 
-/** Apply a pending proposal to its target file. */
+/** Apply a pending (or approved) proposal to its target file. */
 export async function approveProposal(id: number): Promise<Proposal> {
   return parseProposal(await exec(["approve", String(id), "--json"]), "approve")
+}
+
+/** Mark a pending proposal approved without applying its diff. */
+export async function approveWithoutApplying(id: number): Promise<Proposal> {
+  return parseProposal(await exec(["approve", String(id), "--no-apply", "--json"]), "approve --no-apply")
 }
 
 /** Reject a pending proposal. */

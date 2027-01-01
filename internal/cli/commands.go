@@ -193,7 +193,7 @@ file. The diff is verified with 'git apply --check' before it is stored.
 
 func (a *App) list(args []string) error {
 	fs := newFlagSet("list")
-	status := fs.String("status", store.StatusPending, "pending, applied, rejected, or all")
+	status := fs.String("status", store.StatusPending, "pending, approved, applied, rejected, or all")
 	kind := fs.String("kind", "", "filter by kind: agents-md or skill")
 	location := fs.String("location", "", "filter by workspace location")
 	jsonOut := fs.Bool("json", false, "output JSON")
@@ -202,7 +202,7 @@ func (a *App) list(args []string) error {
 		return err
 	}
 	if help {
-		fmt.Fprint(a.Out, `Usage: prompt-learning list [--status pending|applied|rejected|all] [--kind KIND] [--location DIR] [--json]
+		fmt.Fprint(a.Out, `Usage: prompt-learning list [--status pending|approved|applied|rejected|all] [--kind KIND] [--location DIR] [--json]
 
 Lists proposals, oldest first. The default status filter is pending.
 `)
@@ -212,9 +212,9 @@ Lists proposals, oldest first. The default status filter is pending.
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
 	}
 	switch *status {
-	case store.StatusPending, store.StatusApplied, store.StatusRejected, "all":
+	case store.StatusPending, store.StatusApproved, store.StatusApplied, store.StatusRejected, "all":
 	default:
-		return fmt.Errorf("--status must be pending, applied, rejected, or all")
+		return fmt.Errorf("--status must be pending, approved, applied, rejected, or all")
 	}
 	proposals, err := a.Store.List(store.ListFilter{Status: *status, Kind: strings.TrimSpace(*kind), Location: strings.TrimSpace(*location)})
 	if err != nil {
@@ -279,6 +279,9 @@ Shows the proposal, its unified diff, and its audit history.
 	if proposal.Source != "" {
 		fmt.Fprintf(a.Out, "Source:    %s\n", proposal.Source)
 	}
+	if proposal.ApprovedAt != nil {
+		fmt.Fprintf(a.Out, "Approved:  %s\n", proposal.ApprovedAt.Local().Format(timeLayout))
+	}
 	if proposal.AppliedAt != nil {
 		fmt.Fprintf(a.Out, "Applied:   %s\n", proposal.AppliedAt.Local().Format(timeLayout))
 	}
@@ -313,32 +316,47 @@ Shows the proposal, its unified diff, and its audit history.
 
 func (a *App) approve(args []string) error {
 	fs := newFlagSet("approve")
+	noApply := fs.Bool("no-apply", false, "mark the proposal approved without applying its diff")
 	jsonOut := fs.Bool("json", false, "output JSON")
 	help, err := parseFlags(fs, args)
 	if err != nil {
 		return err
 	}
 	if help {
-		fmt.Fprint(a.Out, `Usage: prompt-learning approve <id> [--json]
+		fmt.Fprint(a.Out, `Usage: prompt-learning approve <id> [--no-apply] [--json]
 
-Applies the pending proposal's diff to its target file. Fails without
-changing anything if the target changed since the proposal was created.
+Applies the proposal's diff to its target file. Fails without changing
+anything if the target changed since the proposal was created.
+
+--no-apply records the proposal as approved and leaves the target file
+untouched — for a change implemented elsewhere, such as in a session.
 `)
 		return nil
 	}
 	if fs.NArg() != 1 {
-		return errors.New("usage: prompt-learning approve <id> [--json]")
+		return errors.New("usage: prompt-learning approve <id> [--no-apply] [--json]")
 	}
 	id, err := parseID(fs.Arg(0))
 	if err != nil {
 		return err
 	}
+	if *noApply {
+		updated, err := a.Store.MarkApproved(id, "approved without applying")
+		if err != nil {
+			return err
+		}
+		if a.JSON || *jsonOut {
+			return a.writeJSON(map[string]any{"success": true, "proposal": updated})
+		}
+		fmt.Fprintf(a.Out, "Approved proposal #%d (not applied)\n", updated.ID)
+		return nil
+	}
 	proposal, err := a.Store.Get(id)
 	if err != nil {
 		return err
 	}
-	if proposal.Status != store.StatusPending {
-		return fmt.Errorf("proposal #%d is %s; only pending proposals can be applied", proposal.ID, proposal.Status)
+	if proposal.Status != store.StatusPending && proposal.Status != store.StatusApproved {
+		return fmt.Errorf("proposal #%d is %s; only pending or approved proposals can be applied", proposal.ID, proposal.Status)
 	}
 	current, err := patch.SHA256File(proposal.Target)
 	if err != nil {
@@ -462,12 +480,14 @@ Prints proposal counts by status and the database path.
 		return a.writeJSON(map[string]any{
 			"success":  true,
 			"pending":  counts.Pending,
+			"approved": counts.Approved,
 			"applied":  counts.Applied,
 			"rejected": counts.Rejected,
 			"db":       a.Store.Path(),
 		})
 	}
 	fmt.Fprintf(a.Out, "Pending:  %d\n", counts.Pending)
+	fmt.Fprintf(a.Out, "Approved: %d\n", counts.Approved)
 	fmt.Fprintf(a.Out, "Applied:  %d\n", counts.Applied)
 	fmt.Fprintf(a.Out, "Rejected: %d\n", counts.Rejected)
 	fmt.Fprintf(a.Out, "Database: %s\n", a.Store.Path())

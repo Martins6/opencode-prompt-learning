@@ -25,7 +25,7 @@ export default Plugin.define({
         {
           id: "prompt-learning.tui.open",
           title: "Prompt learning: review proposals",
-          description: "Review, apply, or reject AGENTS.md and skill change proposals",
+          description: "Review, apply, approve, copy, send, or reject AGENTS.md and skill change proposals",
           group: "Prompt learning",
           palette: true,
           slash: { name: "prompt-learning" },

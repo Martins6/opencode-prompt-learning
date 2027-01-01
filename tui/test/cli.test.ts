@@ -6,6 +6,7 @@ import path from "node:path"
 import {
   PromptLearningCliError,
   approveProposal,
+  approveWithoutApplying,
   binaryPath,
   listProposals,
   rejectProposal,
@@ -31,7 +32,10 @@ case "$1" in
   show) cat "${dir}/show.json" ;;
   approve)
     if [ -f "${dir}/approve-fails" ]; then echo '{"success":false,"error":"target changed since proposal #1 was created"}'; exit 1; fi
-    cat "${dir}/proposal.json"
+    case "$*" in
+      *--no-apply*) cat "${dir}/approved.json" ;;
+      *) cat "${dir}/proposal.json" ;;
+    esac
     ;;
   reject|reopen) cat "${dir}/proposal.json" ;;
   *) echo '{"success":false,"error":"unknown command"}'; exit 1 ;;
@@ -53,10 +57,14 @@ esac
     target: "/x/AGENTS.md",
     diff: "--- a/AGENTS.md\n+++ b/AGENTS.md\n@@ -1 +1 @@\n-a\n+b\n",
   }
-  await writeFile(path.join(dir, "status.json"), JSON.stringify({ success: true, pending: 2, applied: 1, rejected: 0, db: "/tmp/db" }))
+  await writeFile(path.join(dir, "status.json"), JSON.stringify({ success: true, pending: 2, approved: 3, applied: 1, rejected: 0, db: "/tmp/db" }))
   await writeFile(path.join(dir, "list.json"), JSON.stringify({ success: true, proposals: [proposal] }))
   await writeFile(path.join(dir, "show.json"), JSON.stringify({ success: true, proposal, events: [{ id: 1, proposalId: 1, at: "2026-12-30T10:00:00Z", kind: "created" }] }))
   await writeFile(path.join(dir, "proposal.json"), JSON.stringify({ success: true, proposal: { ...proposal, status: "applied" } }))
+  await writeFile(
+    path.join(dir, "approved.json"),
+    JSON.stringify({ success: true, proposal: { ...proposal, status: "approved", approvedAt: "2026-12-30T10:05:00Z" } }),
+  )
   return { dir, bin, calls }
 }
 
@@ -76,6 +84,7 @@ test("statusCounts parses status --json", async () => {
   await withBin(fx.bin, async () => {
     const counts = await statusCounts()
     assert.equal(counts.pending, 2)
+    assert.equal(counts.approved, 3)
     assert.equal(counts.applied, 1)
     assert.equal(counts.rejected, 0)
   })
@@ -111,6 +120,16 @@ test("approve/reject/reopen parse the updated proposal", async () => {
     assert.match(calls, /approve 1 --json/)
     assert.match(calls, /reject 1 --json/)
     assert.match(calls, /reopen 1 --json/)
+  })
+})
+
+test("approveWithoutApplying passes --no-apply", async () => {
+  const fx = await fixture()
+  await withBin(fx.bin, async () => {
+    const approved = await approveWithoutApplying(1)
+    assert.equal(approved.status, "approved")
+    const calls = await readFile(fx.calls, "utf8")
+    assert.match(calls, /approve 1 --no-apply --json/)
   })
 })
 

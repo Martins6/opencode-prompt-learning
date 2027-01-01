@@ -163,9 +163,9 @@ Commands:
   list       List proposals (default: pending)
   show       Show one proposal, its diff, and its history
   diff       Print a proposal's unified diff
-  approve    Apply a pending proposal to its target file
-  reject     Reject a pending proposal
-  reopen     Move a rejected proposal back to pending
+  approve    Apply a proposal to its target file (--no-apply: approve only)
+  reject     Reject a pending or approved proposal
+  reopen     Move a rejected or approved proposal back to pending
   status     Print proposal counts
   version    Print version information
 
@@ -173,6 +173,7 @@ Examples:
   prompt-learning list --json
   prompt-learning show 3
   prompt-learning approve 3
+  prompt-learning approve 3 --no-apply
   prompt-learning add --title "Add a testing rule" --kind agents-md \
     --target ~/.config/opencode/AGENTS.md --diff-file change.diff \
     --rationale "Repeated correction in 3 sessions"

@@ -113,6 +113,7 @@ export function kindIcon(kind: string): string {
 
 export const STATUS_GLYPHS: Record<string, string> = {
   pending: "●",
+  approved: "✓",
   applied: "✔",
   rejected: "✖",
 }
@@ -131,4 +132,58 @@ export function proposalMeta(proposal: Proposal, now: number): string {
 /** One-line target hint: home-abbreviated path. */
 export function targetLabel(proposal: Proposal, home: string | undefined): string {
   return abbreviateHome(proposal.target, home)
+}
+
+/**
+ * The whole proposal as a self-contained markdown document: metadata,
+ * rationale and diff. This is what "copy" puts on the clipboard and what
+ * "send to session" posts to the new session.
+ */
+export function proposalDocument(proposal: Proposal): string {
+  const lines: string[] = []
+  lines.push(`# Prompt learning proposal #${proposal.id} — ${proposal.title}`)
+  lines.push("")
+  lines.push(`- Status: ${proposal.status}`)
+  lines.push(`- Kind: ${kindLabel(proposal.kind)} (${proposal.action})`)
+  lines.push(`- Target: ${proposal.target}`)
+  if (proposal.location) lines.push(`- Location: ${proposal.location}`)
+  lines.push(`- Created: ${formatDateTime(proposal.createdAt)}`)
+  if (proposal.source) lines.push(`- Source: ${proposal.source}`)
+  if (proposal.approvedAt) lines.push(`- Approved: ${formatDateTime(proposal.approvedAt)}`)
+  if (proposal.appliedAt) lines.push(`- Applied: ${formatDateTime(proposal.appliedAt)}`)
+  if (proposal.rejectedAt) {
+    lines.push(
+      `- Rejected: ${formatDateTime(proposal.rejectedAt)}${proposal.rejectReason ? ` — ${proposal.rejectReason}` : ""}`,
+    )
+  }
+  lines.push("")
+  lines.push("## Rationale")
+  lines.push("")
+  lines.push(proposal.rationale.trim() || "(none)")
+  lines.push("")
+  const stats = diffStats(proposal.diff)
+  lines.push(`## Diff (+${stats.added} −${stats.removed})`)
+  lines.push("")
+  lines.push("```diff")
+  lines.push(proposal.diff.replace(/\r\n/g, "\n").replace(/\n+$/, ""))
+  lines.push("```")
+  lines.push("")
+  return lines.join("\n")
+}
+
+/** Session title for a proposal sent to a new session. */
+export function proposalSessionTitle(proposal: Proposal): string {
+  return `Prompt learning #${proposal.id} — ${proposal.title}`
+}
+
+/**
+ * First message for a session that reviews a proposal: the whole document
+ * plus an instruction to hold off until the user says what to do.
+ */
+export function proposalSessionPrompt(proposal: Proposal): string {
+  return [
+    "Read this prompt-learning proposal and wait for my further instructions — do not modify any files yet.",
+    "",
+    proposalDocument(proposal),
+  ].join("\n")
 }

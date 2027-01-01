@@ -24,8 +24,8 @@ skill files, or the database directly: a human reviews proposals in the OpenCode
    - Workspace AGENTS.md: `./AGENTS.md` (and any nested AGENTS.md this workspace relies on)
    - Skills: every `~/.agents/skills/*/SKILL.md` (and `~/.config/opencode/skills/*/SKILL.md` if present)
    - Agent definitions: `~/.config/opencode/agents/*.md` (read for context; do not propose edits to them)
-3. Existing proposals: `prompt-learning list --json` (pending) — never duplicate one that is
-   already pending.
+3. Existing proposals: `prompt-learning list --json --status pending` and `--status approved` — never
+   duplicate one that is already pending or approved.
 
 ## Step 2 — decide what is worth proposing
 

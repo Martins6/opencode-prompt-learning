@@ -9,7 +9,10 @@ import {
   formatDateTime,
   kindIcon,
   kindLabel,
+  proposalDocument,
   proposalMeta,
+  proposalSessionPrompt,
+  proposalSessionTitle,
   relativeTime,
   truncate,
 } from "../src/format.ts"
@@ -81,6 +84,7 @@ test("kind labels, icons and glyphs", () => {
   assert.equal(kindIcon("agents-md"), "◈")
   assert.equal(kindIcon("skill"), "✦")
   assert.equal(STATUS_GLYPHS.pending, "●")
+  assert.equal(STATUS_GLYPHS.approved, "✓")
   assert.equal(STATUS_GLYPHS.applied, "✔")
   assert.equal(STATUS_GLYPHS.rejected, "✖")
 })
@@ -100,4 +104,40 @@ test("proposalMeta", () => {
     diff: "",
   }
   assert.equal(proposalMeta(p, now), "#3 · AGENTS.md · modify · created 2h ago")
+})
+
+test("proposalDocument, session title and session prompt", () => {
+  const p: Proposal = {
+    id: 7,
+    createdAt: "2026-12-30T10:00:00Z",
+    updatedAt: "2026-12-30T10:00:00Z",
+    status: "pending",
+    kind: "agents-md",
+    action: "modify",
+    title: "Add a testing rule",
+    rationale: "Repeated correction in 3 sessions",
+    location: "/x/project",
+    target: "/x/AGENTS.md",
+    diff,
+    source: "job:weekly",
+  }
+  const doc = proposalDocument(p)
+  assert.match(doc, /^# Prompt learning proposal #7 — Add a testing rule\n/)
+  assert.match(doc, /- Status: pending\n/)
+  assert.match(doc, /- Kind: AGENTS\.md \(modify\)\n/)
+  assert.match(doc, /- Target: \/x\/AGENTS\.md\n/)
+  assert.match(doc, /- Location: \/x\/project\n/)
+  assert.match(doc, /- Source: job:weekly\n/)
+  assert.match(doc, /## Rationale\n\nRepeated correction in 3 sessions\n/)
+  assert.match(doc, /## Diff \(\+1 −0\)\n/)
+  assert.match(doc, /```diff\n[\s\S]*\+line three\n```\n$/)
+
+  assert.equal(proposalSessionTitle(p), "Prompt learning #7 — Add a testing rule")
+  const prompt = proposalSessionPrompt(p)
+  assert.match(prompt, /wait for my further instructions — do not modify any files yet/)
+  assert.ok(prompt.includes(doc))
+
+  const decided: Proposal = { ...p, status: "approved", approvedAt: "2026-12-30T11:00:00Z" }
+  assert.match(proposalDocument(decided), /- Approved: \d{4}-\d{2}-\d{2} \d{2}:\d{2}\n/)
+  assert.match(proposalDocument({ ...p, rationale: "" }), /## Rationale\n\n\(none\)\n/)
 })

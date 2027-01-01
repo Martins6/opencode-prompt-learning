@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -71,7 +72,7 @@ func TestCreateGetListCounts(t *testing.T) {
 	}
 
 	counts, err := s.Counts()
-	if err != nil || counts.Pending != 2 || counts.Applied != 0 || counts.Rejected != 0 {
+	if err != nil || counts.Pending != 2 || counts.Approved != 0 || counts.Applied != 0 || counts.Rejected != 0 {
 		t.Fatalf("Counts = %+v, %v", counts, err)
 	}
 
@@ -130,7 +131,109 @@ func TestTransitions(t *testing.T) {
 	}
 
 	counts, _ := s.Counts()
-	if counts.Pending != 1 || counts.Applied != 1 || counts.Rejected != 0 {
+	if counts.Pending != 1 || counts.Approved != 0 || counts.Applied != 1 || counts.Rejected != 0 {
 		t.Fatalf("counts = %+v", counts)
+	}
+}
+
+func TestApprovedTransitions(t *testing.T) {
+	s := openTestStore(t)
+
+	p := sampleProposal()
+	if err := s.Create(p); err != nil {
+		t.Fatal(err)
+	}
+	approved, err := s.MarkApproved(p.ID, "approved without applying")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if approved.Status != StatusApproved || approved.ApprovedAt == nil || approved.AppliedAt != nil {
+		t.Fatalf("approved = %+v", approved)
+	}
+	if _, err := s.MarkApproved(p.ID, "again"); err == nil {
+		t.Fatal("approving an approved proposal must fail")
+	}
+	applied, err := s.MarkApplied(p.ID, "applied later")
+	if err != nil || applied.Status != StatusApplied || applied.AppliedAt == nil {
+		t.Fatalf("applied = %+v, %v", applied, err)
+	}
+
+	second := sampleProposal()
+	if err := s.Create(second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MarkApproved(second.ID, "ok"); err != nil {
+		t.Fatal(err)
+	}
+	rejected, err := s.MarkRejected(second.ID, "changed my mind")
+	if err != nil || rejected.Status != StatusRejected || rejected.RejectedAt == nil {
+		t.Fatalf("rejected = %+v, %v", rejected, err)
+	}
+
+	third := sampleProposal()
+	if err := s.Create(third); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MarkApproved(third.ID, "ok"); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := s.Reopen(third.ID)
+	if err != nil || reopened.Status != StatusPending || reopened.ApprovedAt != nil {
+		t.Fatalf("reopened = %+v, %v", reopened, err)
+	}
+
+	counts, _ := s.Counts()
+	if counts.Pending != 1 || counts.Approved != 0 || counts.Applied != 1 || counts.Rejected != 1 {
+		t.Fatalf("counts = %+v", counts)
+	}
+}
+
+func TestOpenMigratesApprovedAtColumn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldSchema := `
+CREATE TABLE proposals (
+	id            INTEGER PRIMARY KEY AUTOINCREMENT,
+	created_at    TEXT NOT NULL,
+	updated_at    TEXT NOT NULL,
+	status        TEXT NOT NULL DEFAULT 'pending',
+	kind          TEXT NOT NULL,
+	action        TEXT NOT NULL,
+	title         TEXT NOT NULL,
+	rationale     TEXT NOT NULL DEFAULT '',
+	location      TEXT NOT NULL DEFAULT '',
+	target        TEXT NOT NULL,
+	diff          TEXT NOT NULL,
+	base_sha256   TEXT NOT NULL DEFAULT '',
+	applied_at    TEXT,
+	rejected_at   TEXT,
+	reject_reason TEXT NOT NULL DEFAULT '',
+	source        TEXT NOT NULL DEFAULT ''
+);
+INSERT INTO proposals (created_at, updated_at, status, kind, action, title, target, diff)
+VALUES ('2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z', 'pending', 'agents-md', 'modify', 'Old proposal', '/tmp/AGENTS.md', 'diff');
+`
+	if _, err := db.Exec(oldSchema); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	p, err := s.Get(1)
+	if err != nil || p.Title != "Old proposal" || p.ApprovedAt != nil {
+		t.Fatalf("migrated proposal = %+v, %v", p, err)
+	}
+	approved, err := s.MarkApproved(1, "migrated")
+	if err != nil || approved.Status != StatusApproved || approved.ApprovedAt == nil {
+		t.Fatalf("approved after migration = %+v, %v", approved, err)
 	}
 }
